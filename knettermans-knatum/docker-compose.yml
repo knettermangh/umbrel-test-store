@@ -34,7 +34,7 @@ services:
 
   # Knatum always runs these services, independently of other Umbrel apps.
   app:
-    image: ghcr.io/knettermangh/knatum-knots:0.1.40
+    image: ghcr.io/knettermangh/knatum-knots:0.1.39
     env_file:
       - ${APP_DATA_DIR}/tor-control.env
     user: "1000:1000"
