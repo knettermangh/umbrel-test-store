@@ -243,7 +243,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: always() && needs.validate.result == 'success' && (github.event_name == 'pull_request' || (needs.build-knots.result == 'success' && needs.build-datum.result == 'success'))
+    if: always() && needs.validate.result == 'success' && needs.build-knots.result != 'failure' && needs.build-knots.result != 'cancelled' && needs.build-datum.result != 'failure' && needs.build-datum.result != 'cancelled'
     needs: [validate, build-knots, build-datum]
     runs-on: ubuntu-latest
     steps:
@@ -268,8 +268,9 @@ jobs:
         with:
           context: ./knatum-web
           file: ./knatum-web/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
+          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
+          push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
           provenance: true
           sbom: true
           labels: |
@@ -279,6 +280,7 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }}
             ghcr.io/${{ github.repository_owner }}/knatum:${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.number)) || (github.ref == 'refs/heads/main' && steps.release.outputs.version) || format('manual-{0}', github.run_number) }}
       - name: Smoke test published web image
+        if: github.event_name != 'pull_request'
         run: |
           docker buildx imagetools inspect ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }} | tee /tmp/knatum-manifests.txt
           grep -Eq 'Platform:[[:space:]]+linux/amd64' /tmp/knatum-manifests.txt
@@ -301,12 +303,25 @@ jobs:
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/watch-only.svg >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/offline-signer.webp >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/wallet-generator.webp >/dev/null
+      - name: Smoke test locally built pull-request image
+        if: github.event_name == 'pull_request'
+        run: |
+          docker run -d --name knatum-smoke -p 8080:8080 ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }}
+          cleanup() { docker rm -f knatum-smoke >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/knatum-api/health >/tmp/knatum-health.json; then break; fi
+            sleep 2
+          done
+          test -s /tmp/knatum-health.json
+          curl -fsS http://127.0.0.1:8080/wallet | grep -q "Knatum"
+          curl -fsS http://127.0.0.1:8080/knatum-assets/app.js >/dev/null
 
   build-knots:
     permissions:
       contents: read
       packages: write
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(join(github.event.head_commit.modified, ','), 'knatum-knots/'))
     needs: validate
     # Playwright 1.52 does not support Ubuntu 26.04, which ubuntu-latest now resolves to.
     # Pin this browser-test job to the supported Ubuntu 24.04 runner.
@@ -529,7 +544,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (contains(join(github.event.head_commit.modified, ','), 'knettermans-knots/') || contains(join(github.event.head_commit.modified, ','), 'scripts/brand_knots.py') || contains(join(github.event.head_commit.modified, ','), 'Knots Pictogram .jpg')))
     needs: validate
     runs-on: ubuntu-24.04
     steps:
@@ -602,7 +617,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (contains(join(github.event.head_commit.modified, ','), 'knettermans-datum/') || contains(join(github.event.head_commit.modified, ','), 'scripts/patch_datum_source.py') || contains(join(github.event.head_commit.modified, ','), 'Datum Pictogram.jpg')))
     needs: validate
     runs-on: ubuntu-24.04
     steps:
