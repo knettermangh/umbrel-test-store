@@ -87,7 +87,7 @@ jobs:
           datum_manifest = yaml.safe_load(Path("knettermans-datum/umbrel-app.yml").read_text())
           assert manifest["icon"] == knots_manifest["icon"], "Knatum and Knettermans Knots must share the same Store pictogram"
           assert manifest["gallery"][0] == knots_manifest["icon"], "Knatum gallery must use the shared Knots pictogram"
-          raw_base = f"https://raw.githubusercontent.com/{owner}/{repo_name}/main/"
+          raw_base = "https://raw.githubusercontent.com/knettermangh/umbrel/main/"
           assert knots_manifest["icon"] == raw_base + "Knots%20Pictogram%20.jpg"
           assert datum_manifest["icon"] == raw_base + "Datum%20Pictogram.jpg"
           assert manifest["icon"] == knots_manifest["icon"]
