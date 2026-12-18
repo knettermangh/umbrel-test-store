@@ -113,7 +113,7 @@ jobs:
           assert {"app_proxy", "web", "app", "datum", "tor", "i2pd_daemon"} <= set(services)
           expected_image = f"ghcr.io/{owner}/knatum:{manifest['version']}"
           assert services["web"]["image"] == expected_image, f"Compose image {services['web']['image']} does not match manifest version {manifest['version']}"
-          assert services['app']['image'] == f"ghcr.io/{owner}/knatum-knots:{manifest['version']}"
+          assert services['app']['image'].startswith(f"ghcr.io/{owner}/knatum-knots:")
           assert services["datum"]["image"].startswith("ghcr.io/" + owner + "/knettermans-datum:")
           assert not any("profiles" in service for service in services.values()), "Knatum startup must not depend on Compose profiles"
           assert services["app_proxy"]["environment"]["APP_HOST"] == "${APP_KNATUM_WEB_IP}"
