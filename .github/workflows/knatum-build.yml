@@ -243,7 +243,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: always() && needs.validate.result == 'success' && (github.event_name == 'pull_request' || (needs.build-knots.result == 'success' && needs.build-datum.result == 'success'))
     needs: [validate, build-knots, build-datum]
     runs-on: ubuntu-latest
     steps:
@@ -306,7 +306,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request'
     needs: validate
     # Playwright 1.52 does not support Ubuntu 26.04, which ubuntu-latest now resolves to.
     # Pin this browser-test job to the supported Ubuntu 24.04 runner.
@@ -529,7 +529,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request'
     needs: validate
     runs-on: ubuntu-24.04
     steps:
@@ -602,7 +602,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request'
     needs: validate
     runs-on: ubuntu-24.04
     steps:
