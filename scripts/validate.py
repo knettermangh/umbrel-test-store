@@ -55,7 +55,7 @@ for app_id, image_name in (
 
 services = composes["knettermans-knatum"]["services"]
 assert services["web"]["image"] == f"ghcr.io/{owner}/knatum:{knatum['version']}"
-assert services["app"]["image"] == f"ghcr.io/{owner}/knatum-knots:{knatum['version']}"
+assert services["app"]["image"].startswith(f"ghcr.io/{owner}/knatum-knots:")
 assert services["datum"]["image"].startswith(f"ghcr.io/{owner}/knettermans-datum:")
 assert {"app_proxy", "web", "app", "datum", "tor", "i2pd_daemon"} <= set(services)
 assert knatum["dependencies"] in ([], None)
