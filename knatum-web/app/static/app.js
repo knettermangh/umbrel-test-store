@@ -204,7 +204,7 @@ async function createPsbt(){
   const feeInput=Number($('fee-rate').value),feeRate=feeMode==='rate'?feeInput:feeInput/250,absoluteFee=Math.round(feeInput);
   if(!recipient||entered<=0||!Number.isFinite(feeInput)||feeInput<=0)throw new Error('Enter a valid recipient, amount and fee.');
   if(feeMode==='rate'&&feeInput>1000000)throw new Error('Fee rate is too high.');
-  if(feeMode==='absolute'&&(!Number.isSafeInteger(absoluteFee)||absoluteFee<1))throw new Error('Enter an absolute fee in whole satoshis.');
+  if(feeMode==='absolute'&&(!Number.isInteger(feeInput)||!Number.isSafeInteger(absoluteFee)||absoluteFee<1))throw new Error('Enter an absolute fee in whole satoshis.');
   bitcoin.address.toOutputScript(recipient,network);
   const eligible=(scanData.utxos||[]).filter(u=>u.spendable&&u.safe&&u.confirmations>0&&u.mature);
   const estimate=n=>feeMode==='absolute'?absoluteFee:Math.ceil(feeRate*(10+68*n+62));
@@ -212,7 +212,7 @@ async function createPsbt(){
   if(amount<=0)throw new Error('The amount must be greater than the estimated fee.');
   let selected=[];
   if($('selection-mode').value==='manual'){selected=[...document.querySelectorAll('.utxo-select:checked')].map(cb=>scanData.utxos[Number(cb.dataset.index)]);if(!selected.length)throw new Error('Select at least one UTXO or choose automatic selection.');}
-  else{const sorted=[...eligible].sort((a,b)=>Number(scanData.transaction_times?.[a.txid]?.time||a.time||0)-Number(scanData.transaction_times?.[b.txid]?.time||b.time||0));let sum=0;for(const u of sorted){selected.push(u);sum+=u.value;if(sum>=(amountMode==='total'?entered:amount)+estimate(selected.length))break;}if(sum<(amountMode==='total'?entered:amount)+estimate(selected.length))throw new Error('Not enough eligible confirmed UTXOs to cover this transaction.');}
+  else{const sorted=[...eligible].sort((a,b)=>Number(scanData.transaction_times?.[a.txid]?.time||a.time||0)-Number(scanData.transaction_times?.[b.txid]?.time||b.time||0));let sum=0;for(const u of sorted){selected.push(u);sum+=u.value;if(sum>=(amountMode==='total'?entered:amount+estimate(selected.length)))break;}if(sum<(amountMode==='total'?entered:amount+estimate(selected.length)))throw new Error('Not enough eligible confirmed UTXOs to cover this transaction.');}
   if(selected.some(u=>!u.spendable||!u.safe||u.confirmations<=0||!u.mature))throw new Error('Selected UTXOs must be safe, spendable, confirmed and mature.');
   const changeIndex=Number(scanData.next_change_index||0);if(!Number.isInteger(changeIndex)||changeIndex<0||changeIndex>=5000)throw new Error('The next change address is outside the imported descriptor range.');
   $('create-psbt').disabled=true;$('unsigned-preview').textContent='Asking Knots to fund the selected inputs and calculate the final fee…';
