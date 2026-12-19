@@ -964,8 +964,6 @@ def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
         if (txid, vout) in seen:
             raise HTTPException(status_code=400, detail="A UTXO was selected more than once.")
         seen.add((txid, vout)); selected.append({"txid": txid, "vout": vout})
-    if not selected:
-        raise HTTPException(status_code=400, detail="Select eligible inputs in the wallet before funding.")
     desc = rpc("getdescriptorinfo", [f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/1/*)"])
     change_descriptor = str((desc or {}).get("descriptor", ""))
     if not change_descriptor:
@@ -984,33 +982,36 @@ def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
             raise HTTPException(status_code=400, detail="The total spend must be greater than the estimated network fee.")
     def fund(destination_sats: int, rate: Decimal, lock: bool):
         amount_btc = (Decimal(destination_sats) / Decimal(100_000_000)).quantize(Decimal("0.00000001"))
-        options = {"add_inputs": False, "includeWatching": True, "minconf": 1, "lockUnspents": lock,
+        options = {"add_inputs": len(selected) == 0, "includeWatching": True, "minconf": 1, "lockUnspents": lock,
                    "fee_rate": float(rate), "changeAddress": change_address, "replaceable": True}
         result = rpc("walletcreatefundedpsbt", [selected, {body.destination: float(amount_btc)}, 0, options, True],
                      timeout=120, wallet=wallet_name)
         if not isinstance(result, dict) or not result.get("psbt"):
             raise HTTPException(status_code=502, detail="Knots did not return a funded PSBT.")
         return result
-    # Refine fee and fixed-total amount using Knots PSBT analysis, not a local transaction builder.
-    for _ in range(4):
-        probe = fund(amount_sats, fee_rate, False)
-        analysis = rpc("analyzepsbt", [probe["psbt"]]) or {}
-        vsize = max(1, int(analysis.get("estimated_vsize") or rough_vsize))
-        actual_fee = int(Decimal(str(probe.get("fee", 0))) * Decimal(100_000_000) + Decimal("0.5"))
-        changed = False
-        if body.fee_mode == "absolute":
-            next_rate = Decimal(body.absolute_fee_sats) / Decimal(vsize)
-            if actual_fee != body.absolute_fee_sats and next_rate != fee_rate:
-                fee_rate, changed = next_rate, True
-        if body.amount_mode == "total":
-            next_amount = int(body.total_spend_sats) - actual_fee
-            if next_amount <= 0:
-                raise HTTPException(status_code=400, detail="The requested total spend is not enough to cover the fee.")
-            if next_amount != amount_sats:
-                amount_sats, changed = next_amount, True
-        if not changed:
-            break
-    created = fund(amount_sats, fee_rate, True)
+    # Keep the existing standard path unchanged. Only the new modes need fee refinement.
+    if body.fee_mode == "rate" and body.amount_mode == "recipient":
+        created = fund(amount_sats, fee_rate, True)
+    else:
+        for _ in range(4):
+            probe = fund(amount_sats, fee_rate, False)
+            analysis = rpc("analyzepsbt", [probe["psbt"]]) or {}
+            vsize = max(1, int(analysis.get("estimated_vsize") or rough_vsize))
+            actual_fee = int(Decimal(str(probe.get("fee", 0))) * Decimal(100_000_000) + Decimal("0.5"))
+            changed = False
+            if body.fee_mode == "absolute":
+                next_rate = Decimal(body.absolute_fee_sats) / Decimal(vsize)
+                if actual_fee != body.absolute_fee_sats and next_rate != fee_rate:
+                    fee_rate, changed = next_rate, True
+            if body.amount_mode == "total":
+                next_amount = int(body.total_spend_sats) - actual_fee
+                if next_amount <= 0:
+                    raise HTTPException(status_code=400, detail="The requested total spend is not enough to cover the fee.")
+                if next_amount != amount_sats:
+                    amount_sats, changed = next_amount, True
+            if not changed:
+                break
+        created = fund(amount_sats, fee_rate, True)
     processed = rpc("walletprocesspsbt", [created["psbt"], False, "ALL", True, False],
                     timeout=120, wallet=wallet_name)
     if not isinstance(processed, dict) or not processed.get("psbt"):
