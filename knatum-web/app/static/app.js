@@ -216,9 +216,22 @@ async function createPsbt(){
   });
   const psbt=bitcoin.Psbt.fromBase64(created.psbt,{network});
   if(!psbt.data.inputs.length)throw new Error("Knots returned a PSBT without inputs.");
+  let strippedPreviousTransactions=0,previousTransactionBytes=0;
   for(let i=0;i<psbt.data.inputs.length;i++){
    const input=psbt.data.inputs[i];
    if(!input.witnessUtxo)throw new Error("Knots did not attach witness UTXO data to input "+i+".");
+   if(input.nonWitnessUtxo){
+    const previousTransaction=bitcoin.Transaction.fromBuffer(input.nonWitnessUtxo);
+    const outpoint=psbt.txInputs[i];
+    const expectedTxid=Buffer.from(outpoint.hash).reverse().toString("hex");
+    if(previousTransaction.getId()!==expectedTxid)throw new Error("Input "+i+" full previous transaction does not match its referenced TXID; it was not removed.");
+    const previousOutput=previousTransaction.outs[outpoint.index];
+    if(!previousOutput)throw new Error("Input "+i+" references an output missing from its full previous transaction; it was not removed.");
+    if(previousOutput.value!==input.witnessUtxo.value||!previousOutput.script.equals(input.witnessUtxo.script))throw new Error("Input "+i+" full previous transaction does not match witness UTXO data; it was not removed.");
+    previousTransactionBytes+=input.nonWitnessUtxo.length;
+    delete input.nonWitnessUtxo;
+    strippedPreviousTransactions++;
+   }
    input.sighashType=0x21;
    const derivations=(input.bip32Derivation||[]).filter(d=>d.masterFingerprint.equals(fingerprintBytes(scanData.fp)));
    if(derivations.length!==1)throw new Error("Input "+i+" does not contain the expected master fingerprint derivation.");
@@ -234,6 +247,7 @@ async function createPsbt(){
   const fee=Number(created.fee_sats||0);
   $("unsigned-preview").textContent=JSON.stringify({
    input_count:psbt.data.inputs.length,outputs,fee_sats:fee,fee_xbt:xbtFromSats(fee),
+   stripped_non_witness_utxo_count:strippedPreviousTransactions,removed_previous_transaction_bytes:previousTransactionBytes,
    fee_rate_sat_vb:feeRate,change_index:changeIndex,change_address:created.change_address,
    sighash:"Unified SIGHASH_ALL (0x21)",funding:"Selected and funded by Knots walletcreatefundedpsbt",
    inputs:psbt.txInputs.map(i=>({txid:Buffer.from(i.hash).reverse().toString("hex"),vout:i.index}))
