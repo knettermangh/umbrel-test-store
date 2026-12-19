@@ -65,3 +65,16 @@ main:has(.dashboard-panel.active)>.tabs{display:none}
 .utxo-info small{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .utxo-row .utxo-select{width:auto;flex:0 0 auto;margin:0 8px 0 0;}
 @media(max-width:520px){.wallet-extra-balances{grid-template-columns:1fr}}
+
+/* Wallet transaction review dialogs */
+.wallet-dialog{width:min(560px,calc(100vw - 28px));max-width:none;max-height:90vh;padding:0;border:1px solid var(--border,#465365);border-radius:16px;background:#151b24;color:var(--text,#f4f6f8);box-shadow:0 24px 80px #000b}
+.wallet-dialog::backdrop{background:#02050bd9;backdrop-filter:blur(3px)}
+.wallet-dialog-card{padding:22px;display:flex;flex-direction:column;gap:12px}
+.wallet-dialog-card h2{margin:0}.wallet-dialog-card>p{margin:0;color:var(--muted,#aab3c0);line-height:1.5}
+.tx-review-list{display:grid;gap:0;border:1px solid var(--border,#384252);border-radius:12px;padding:4px 12px}
+.tx-review-row{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding:11px 0;border-bottom:1px solid var(--border,#384252)}
+.tx-review-row:last-child{border-bottom:0}.tx-review-row span{color:var(--muted,#aab3c0);flex:0 0 42%}
+.tx-review-row strong{text-align:right;overflow-wrap:anywhere;min-width:0}
+.wallet-dialog-card .inline-actions{justify-content:flex-end;margin-top:8px}
+.wallet-dialog-card code{overflow-wrap:anywhere;font-size:11px}
+@media(max-width:520px){.wallet-dialog-card{padding:16px}.tx-review-row{gap:8px}.tx-review-row span{flex-basis:38%}}
