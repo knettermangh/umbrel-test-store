@@ -42,7 +42,7 @@ export function setupWalletFeatures({bitcoin,bip32,network,toast,getUnsignedPsbt
    receivedUrParts.add(part);decoder.receivePart(part);
    if(decoder.isComplete()&&!decoder.isSuccess())throw new Error("Invalid animated PSBT QR: "+String(decoder.resultError?.()||"decode error"));
    $("qr-scanner-status").textContent="Receiving crypto-psbt fragments · "+Math.round((decoder.getProgress?.()||0)*100)+"% complete";
-   if(decoder.isSuccess()){const ur=decoder.resultUR();if(ur.type!=="crypto-psbt")throw new Error("Expected crypto-psbt QR.");const psbt=Buffer.from(CryptoPSBT.fromCBOR(Buffer.from(ur.getPayloadCbor())).getPSBT());if(!psbt.length||psbt.length>20*1024*1024)throw new Error("Decoded PSBT is empty or exceeds 20 MB.");setSignedPsbt(psbt.toString("base64"));stopScanner();toast("Signed PSBT received. Review it before validation.");}
+   if(decoder.isSuccess()){const ur=decoder.resultUR();if(ur.type!=="crypto-psbt")throw new Error("Expected crypto-psbt QR.");const psbt=Buffer.from(CryptoPSBT.fromCBOR(ur.cbor).getPSBT());if(!psbt.length||psbt.length>20*1024*1024)throw new Error("Decoded PSBT is empty or exceeds 20 MB.");setSignedPsbt(psbt.toString("base64"));stopScanner();toast("Signed PSBT received. Review it before validation.");}
    return;
   }
   if(scanTarget==="signed"){if(v.startsWith("cHNidP")){setSignedPsbt(v);stopScanner();toast("PSBT QR received. Review it before validation.");return;}throw new Error("This QR does not contain a PSBT.");}
