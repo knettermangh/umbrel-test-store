@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.41"
+version: "0.1.42"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -59,6 +59,8 @@ gallery:
   - https://raw.githubusercontent.com/knettermangh/umbrel/main/Knots%20Pictogram%20.jpg
   - https://raw.githubusercontent.com/knettermangh/umbrel/main/Datum%20Pictogram.jpg
 releaseNotes: >-
+  Version 0.1.42 fixes single-frame PSBT QR export by using the UR encoder
+  to produce a valid crypto-psbt string for small payloads.
   Version 0.1.41 verifies and removes bulky full previous transactions
   from unsigned PSBT inputs when matching witness UTXO data is present,
   reducing animated QR payload size without changing transaction data.
