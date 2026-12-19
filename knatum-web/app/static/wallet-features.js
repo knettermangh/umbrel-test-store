@@ -18,10 +18,14 @@ export function setupWalletFeatures({bitcoin,bip32,network,toast,getUnsignedPsbt
  async function showPsbtQr(base64,title){
   const raw=Buffer.from(base64,"base64");if(!raw.length||raw.length>20*1024*1024)throw new Error("PSBT is empty or exceeds 20 MB.");
   const item=new CryptoPSBT(raw);
-  if(raw.length<=450){await showStaticQr(item.toUR().toString(),title);return;}
+  if(raw.length<=450){
+   const singlePart=item.toUREncoder(raw.length+10).nextPart();
+   if(typeof singlePart!=="string"||!singlePart.startsWith("ur:crypto-psbt/"))throw new Error("Could not encode the PSBT as a valid single-part crypto-psbt UR.");
+   await showStaticQr(singlePart,title);return;
+  }
   stopAnimation();encoder=item.toUREncoder(100);frameNumber=0;
   $("qr-title").textContent=title;$("qr-modal").classList.remove("hidden");$("qr-next-frame").classList.remove("hidden");$("qr-play-frame").classList.remove("hidden");$("qr-play-frame").textContent="Pause";
-  const draw=async()=>{const part=encoder.nextPart();frameNumber++;await QRCode.toCanvas($("qr-canvas"),part,{width:440,margin:2,errorCorrectionLevel:"M"});$("qr-frame-counter").textContent="Animated crypto-psbt QR · frame "+frameNumber+" · keep scanning until the receiving app confirms completion";$("qr-frame-text").textContent=part;};
+  const draw=async()=>{const part=encoder.nextPart();if(typeof part!=="string"||!part.startsWith("ur:crypto-psbt/"))throw new Error("QR encoder did not return a valid crypto-psbt UR string.");frameNumber++;await QRCode.toCanvas($("qr-canvas"),part,{width:440,margin:2,errorCorrectionLevel:"M"});$("qr-frame-counter").textContent="Animated crypto-psbt QR · frame "+frameNumber+" · keep scanning until the receiving app confirms completion";$("qr-frame-text").textContent=part;};
   const scheduleNext=()=>{animationTimer=setTimeout(async()=>{try{await draw();if(encoder)scheduleNext();}catch(e){stopAnimation();toast(e.message);}},300);};
   await draw();scheduleNext();$("qr-next-frame").onclick=()=>draw().catch(e=>toast(e.message));
   $("qr-play-frame").onclick=()=>{if(animationTimer){clearTimeout(animationTimer);animationTimer=null;$("qr-play-frame").textContent="Play";}else{scheduleNext();$("qr-play-frame").textContent="Pause";}};
