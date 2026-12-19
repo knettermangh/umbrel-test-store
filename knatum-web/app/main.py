@@ -996,8 +996,16 @@ def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
         raise HTTPException(status_code=409, detail="Knots does not recognize the next change address. Rescan the wallet first.")
     amount_sats, fee_rate = int(body.amount_sats), body.fee_rate_sat_vb
     rough_vsize = max(1, 10 + 68 * len(selected) + 62)
+    minimum_relay_rate = Decimal("1")
     if body.fee_mode == "absolute":
-        fee_rate = Decimal(body.absolute_fee_sats) / Decimal(rough_vsize)
+        # Knots enforces its minimum relay fee. Starting below that floor can
+        # produce an opaque "Invalid amount" RPC error when an absolute fee is
+        # spread over a large transaction. getnetworkinfo.relayfee is BTC/kvB;
+        # convert it to sat/vB before asking Knots to build the probe PSBT.
+        network_info = rpc("getnetworkinfo") or {}
+        relay_fee_btc_kvb = Decimal(str(network_info.get("relayfee") or "0.00001"))
+        minimum_relay_rate = max(Decimal("0.00000001"), relay_fee_btc_kvb * Decimal(100_000))
+        fee_rate = max(Decimal(body.absolute_fee_sats) / Decimal(rough_vsize), minimum_relay_rate)
     if body.amount_mode == "total":
         estimated_fee = body.absolute_fee_sats if body.fee_mode == "absolute" else int(fee_rate * rough_vsize + Decimal("0.999999"))
         amount_sats = int(body.total_spend_sats) - int(estimated_fee)
@@ -1016,6 +1024,7 @@ def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
     if body.fee_mode == "rate" and body.amount_mode == "recipient":
         created = fund(amount_sats, fee_rate, True)
     else:
+        absolute_fee_met = body.fee_mode != "absolute"
         for _ in range(4):
             probe = fund(amount_sats, fee_rate, False)
             analysis = rpc("analyzepsbt", [probe["psbt"]]) or {}
@@ -1023,8 +1032,16 @@ def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
             actual_fee = int(Decimal(str(probe.get("fee", 0))) * Decimal(100_000_000) + Decimal("0.5"))
             changed = False
             if body.fee_mode == "absolute":
+                minimum_fee = int((minimum_relay_rate * Decimal(vsize)).to_integral_value(rounding="ROUND_CEILING"))
+                if int(body.absolute_fee_sats) < minimum_fee:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"The requested absolute fee ({body.absolute_fee_sats} sats) is below Knots' minimum relay fee ({minimum_fee} sats for this {vsize} vB transaction). Increase the fee or use sats/vB mode.",
+                    )
                 next_rate = Decimal(body.absolute_fee_sats) / Decimal(vsize)
-                if actual_fee != body.absolute_fee_sats and next_rate != fee_rate:
+                if actual_fee == body.absolute_fee_sats:
+                    absolute_fee_met = True
+                elif next_rate != fee_rate:
                     fee_rate, changed = next_rate, True
             if body.amount_mode == "total":
                 next_amount = int(body.total_spend_sats) - actual_fee
@@ -1033,7 +1050,17 @@ def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
                 if next_amount != amount_sats:
                     amount_sats, changed = next_amount, True
             if not changed:
+                if not absolute_fee_met:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Knots could not construct a transaction with the exact requested absolute fee. Use sats/vB mode or choose a different absolute fee.",
+                    )
                 break
+        if not absolute_fee_met:
+            raise HTTPException(
+                status_code=400,
+                detail="The exact absolute fee did not converge after four Knots fee-estimation passes. Use sats/vB mode or choose a different absolute fee.",
+            )
         created = fund(amount_sats, fee_rate, True)
     processed = rpc("walletprocesspsbt", [created["psbt"], False, "ALL", True, False],
                     timeout=120, wallet=wallet_name)
