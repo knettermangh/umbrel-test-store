@@ -160,12 +160,35 @@ def rpc(method: str, params: list[Any] | None = None, timeout: float | None = No
         with urllib.request.urlopen(request, timeout=timeout or RPC_TIMEOUT) as response:
             data = json.loads(response.read(4_000_000))
     except urllib.error.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"Knots RPC returned HTTP {exc.code}") from None
+        # Bitcoin Core/Knots can return HTTP 500 with a useful JSON-RPC error
+        # body. Preserve the method, RPC error code and message so wallet
+        # failures can be diagnosed without exposing credentials or request data.
+        try:
+            raw_error = exc.read(65536).decode("utf-8", errors="replace")
+            error_data = json.loads(raw_error) if raw_error else {}
+            rpc_error = error_data.get("error") if isinstance(error_data, dict) else None
+        except (OSError, ValueError, TypeError):
+            rpc_error = None
+        if isinstance(rpc_error, dict):
+            rpc_code = rpc_error.get("code")
+            rpc_message = str(rpc_error.get("message") or "RPC error")[:240]
+            logger.error("Knots RPC %s failed: HTTP %s, RPC code %s: %s",
+                         method, exc.code, rpc_code, rpc_message)
+            detail = f"Knots RPC {method} failed (HTTP {exc.code}, code {rpc_code}): {rpc_message}"
+        else:
+            logger.error("Knots RPC %s failed with HTTP %s and no readable JSON-RPC error body",
+                         method, exc.code)
+            detail = f"Knots RPC {method} failed with HTTP {exc.code}; no JSON-RPC error details were returned"
+        raise HTTPException(status_code=502, detail=detail) from None
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
-        raise HTTPException(status_code=502, detail="Could not reach Knots RPC") from None
+        logger.exception("Could not reach Knots RPC while calling %s", method)
+        raise HTTPException(status_code=502, detail=f"Could not reach Knots RPC ({method})") from None
     if data.get("error"):
-        message = data["error"].get("message", "RPC error")
-        raise HTTPException(status_code=502, detail=f"Knots RPC error: {message[:160]}")
+        rpc_error = data["error"] or {}
+        rpc_code = rpc_error.get("code")
+        message = str(rpc_error.get("message", "RPC error"))[:240]
+        logger.error("Knots RPC %s returned JSON-RPC error code %s: %s", method, rpc_code, message)
+        raise HTTPException(status_code=502, detail=f"Knots RPC {method} error (code {rpc_code}): {message}")
     return data.get("result")
 
 
