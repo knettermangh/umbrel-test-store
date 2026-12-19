@@ -70,14 +70,17 @@
       <div id="wallet-summary" class="summary hidden"><div><small>Confirmed balance</small><strong id="balance">0.00000000 XBT</strong></div><div><small>Unspent outputs</small><strong id="utxo-count">0</strong></div><div><small>History transactions</small><strong id="history-count">0</strong></div></div>
       <article class="card"><div class="card-head"><h3>Receiving addresses</h3><button id="generate-receive-address" type="button" class="secondary" disabled>Generate next receive address</button></div><div id="addresses" class="result-list empty">Scan an account to display used, generated and next receive addresses.</div><div class="form-grid"><label>Android app's next receive index<input id="android-next-receive-index" type="number" min="0" max="4999" step="1" value="0"></label><div class="inline-actions"><button id="restore-android-receive-index" type="button" class="secondary" disabled>Restore Android receive index</button></div></div><p class="muted">Use the next receive index shown in the Android wallet. Previously generated but unused addresses cannot be discovered from blockchain history alone.</p></article>
       <article class="card"><div class="card-head"><h3>Transaction history</h3><span class="pill">Latest wallet activity</span></div><div id="history" class="result-list empty">No wallet scan yet.</div></article>
-      <article class="card"><div class="card-head"><h3>Unspent outputs</h3><button id="unlock-wallet-utxos" type="button" class="secondary" disabled>Unlock reserved outputs</button></div><p class="muted">Select safe, spendable, confirmed and mature outputs to use coin control. Coinbase outputs follow the wallet's chain maturity rules.</p><div id="utxos" class="result-list empty">No wallet scan yet.</div></article>
+      <article class="card"><div class="card-head"><h3>Unspent outputs</h3><button id="unlock-wallet-utxos" type="button" class="secondary" disabled>Unlock reserved outputs</button></div><p class="muted">Manual mode uses the checked outputs. Automatic mode selects safe, confirmed and mature outputs from oldest transaction timestamp first.</p><div id="utxos" class="result-list empty">No wallet scan yet.</div></article>
       <article class="card">
         <h3>Create unsigned transaction</h3>
         <div class="form-grid">
           <label>Saved recipients<select id="saved-recipient"><option value="">Choose a saved recipient…</option></select></label>
           <label>Recipient address<input id="recipient" autocomplete="off" spellcheck="false" placeholder="bc1…"><button id="scan-recipient-qr" type="button" class="secondary">Scan recipient QR</button></label>
+          <label>Input selection<select id="selection-mode"><option value="manual">Manual selection</option><option value="auto">Automatic (oldest first)</option></select></label>
+          <label>Amount mode<select id="amount-mode"><option value="recipient">Amount to recipient</option><option value="total">Total amount including fee</option></select></label>
           <label>Amount (XBT)<input id="amount" inputmode="decimal" placeholder="0.00100000"></label>
-          <label>Fee rate (sat/vB)<input id="fee-rate" type="number" min="0.1" step="0.1" value="2"></label>
+          <label>Fee type<select id="fee-mode"><option value="rate">sats/vbyte</option><option value="absolute">Absolute fee (sats)</option></select></label>
+          <label id="fee-rate-label">Fee rate / absolute sats<input id="fee-rate" type="number" min="0.1" step="0.1" value="2"></label>
         </div>
         <div class="inline-actions"><button id="save-recipient" type="button" class="secondary">Save recipient</button></div>
         <button id="create-psbt" class="primary" disabled>Create unsigned PSBT</button>
@@ -90,10 +93,13 @@
         <label>Signed PSBT (Base64)<textarea id="signed-psbt" rows="4" spellcheck="false" placeholder="Paste or load the PSBT returned by Knettermans Offline Signer"></textarea></label>
         <div class="inline-actions"><button id="scan-signed-qr" type="button" class="secondary">Scan signed PSBT QR with computer camera</button><input id="signed-file" type="file" accept=".psbt,.txt,.b64"></div>
         <button id="finalize-psbt" class="primary">Validate with Knots</button>
-        <pre id="finalize-preview" class="result">Knots will verify and finalize the signed PSBT before broadcast.</pre>
+        <pre id="finalize-preview" class="result">Review the signed transaction details before Knots finalizes it.</pre>
         <div id="broadcast-box" class="hidden"><p class="warning">Check the transaction ID, outputs, amount and fee before broadcasting.</p><button id="broadcast" class="danger" disabled>Confirm and broadcast through Knots</button></div>
       </article>
     </section>
+
+    <dialog id="signed-review-dialog" class="wallet-dialog"><div class="wallet-dialog-card"><p class="eyebrow">TRANSACTION REVIEW</p><h2>Review signed transaction</h2><p>Check the destination and wallet deduction before Knots validates the signatures.</p><div id="signed-review-details" class="tx-review-list"></div><div class="inline-actions"><button id="cancel-signed-review" type="button" class="secondary">Cancel</button><button id="confirm-signed-review" type="button" class="primary">Continue to validation</button></div></div></dialog>
+    <dialog id="broadcast-confirm-dialog" class="wallet-dialog"><div class="wallet-dialog-card"><p class="eyebrow">FINAL CONFIRMATION</p><h2>Broadcast transaction?</h2><p class="warning">Broadcasting sends this transaction to the Bitcoin network. Once broadcast, it cannot simply be recalled.</p><div id="broadcast-review-details" class="tx-review-list"></div><small>Transaction ID: <code id="broadcast-txid"></code></small><div class="inline-actions"><button id="cancel-broadcast" type="button" class="secondary">Cancel</button><button id="confirm-broadcast" type="button" class="danger">Confirm &amp; Broadcast</button></div></div></dialog>
 
     <section id="signer" class="panel">
       <div class="section-head"><img class="section-logo" src="/knatum-assets/logos/offline-signer.webp" alt="Knettermans Offline Signer"><p class="eyebrow">AIR-GAPPED SIGNING</p><h2>Offline signer handoff</h2><p>The Android Knettermans Offline Signer remains the signing device. Knatum does not ask for your seed phrase.</p></div>

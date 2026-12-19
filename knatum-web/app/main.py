@@ -51,7 +51,7 @@ def knatum_favicon():
         media_type="image/svg+xml",
         headers={"Cache-Control": "no-cache, max-age=0, must-revalidate"},
     )
-READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout", "getblockhash", "getblockheader", "deriveaddresses"}
+READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout", "getblockhash", "getblockheader", "deriveaddresses", "analyzepsbt"}
 WALLET_METHODS = {"listwallets", "loadwallet", "createwallet", "listdescriptors", "importdescriptors", "rescanblockchain", "getwalletinfo", "getbalances", "listtransactions", "listunspent", "listreceivedbyaddress", "listsinceblock", "gettransaction", "getaddressinfo", "getnewaddress", "walletcreatefundedpsbt", "walletprocesspsbt", "lockunspent"}
 
 
@@ -185,7 +185,11 @@ class WalletPsbtRequest(BaseModel):
     fingerprint: str = Field(pattern=r"^[0-9a-fA-F]{8}$")
     destination: str = Field(min_length=14, max_length=128)
     amount_sats: int = Field(gt=0, le=21_000_000 * 100_000_000)
-    fee_rate_sat_vb: Decimal = Field(gt=Decimal("0"), le=Decimal("1000000"))
+    fee_rate_sat_vb: Decimal = Field(default=Decimal("2"), gt=Decimal("0"), le=Decimal("1000000"))
+    fee_mode: str = Field(default="rate", pattern=r"^(rate|absolute)$")
+    absolute_fee_sats: int | None = Field(default=None, ge=1, le=100_000_000)
+    amount_mode: str = Field(default="recipient", pattern=r"^(recipient|total)$")
+    total_spend_sats: int | None = Field(default=None, gt=0, le=21_000_000 * 100_000_000)
     change_index: int = Field(ge=0, lt=5000)
     selected_outpoints: list[dict[str, Any]] = Field(default_factory=list, max_length=1000)
 
@@ -937,69 +941,88 @@ def unlock_wallet_utxos(body: WalletUnlockRequest, request: Request):
 
 @app.post("/knatum-api/wallet/create-psbt")
 def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
-    """Create a Knots-funded PSBT through the same descriptor wallet as Android."""
+    """Create and fund a watch-only PSBT using Knots wallet RPC only."""
     same_origin(request)
     xpub = body.account_xpub.strip()
     alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
     if not xpub.startswith("xpub") or len(xpub) != 111 or any(char not in alphabet for char in xpub):
         raise HTTPException(status_code=400, detail="A valid public mainnet account xpub is required.")
+    if body.fee_mode == "absolute" and body.absolute_fee_sats is None:
+        raise HTTPException(status_code=400, detail="An absolute fee in satoshis is required.")
+    if body.amount_mode == "total" and body.total_spend_sats is None:
+        raise HTTPException(status_code=400, detail="A total wallet spend amount is required.")
     fingerprint = body.fingerprint.lower()
     import hashlib
     wallet_name = f"knettermans_watchonly_{fingerprint}_{hashlib.sha256(xpub.encode()).hexdigest()[:8]}"
-    loaded = rpc("listwallets")
-    if wallet_name not in (loaded or []):
+    if wallet_name not in (rpc("listwallets") or []):
         raise HTTPException(status_code=409, detail="Scan and load this watch-only wallet before creating a transaction.")
-
-    selected = []
-    seen = set()
+    selected, seen = [], set()
     for item in body.selected_outpoints:
-        txid = str(item.get("txid", "")).lower()
-        vout = item.get("vout")
+        txid, vout = str(item.get("txid", "")).lower(), item.get("vout")
         if not re.fullmatch(r"[0-9a-f]{64}", txid) or not isinstance(vout, int) or vout < 0:
             raise HTTPException(status_code=400, detail="A selected UTXO outpoint is invalid.")
-        key = (txid, vout)
-        if key in seen:
+        if (txid, vout) in seen:
             raise HTTPException(status_code=400, detail="A UTXO was selected more than once.")
-        seen.add(key)
-        selected.append({"txid": txid, "vout": vout})
-
-    desc_info = rpc("getdescriptorinfo", [f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/1/*)"])
-    change_descriptor = str(desc_info.get("descriptor", ""))
+        seen.add((txid, vout)); selected.append({"txid": txid, "vout": vout})
+    desc = rpc("getdescriptorinfo", [f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/1/*)"])
+    change_descriptor = str((desc or {}).get("descriptor", ""))
     if not change_descriptor:
         raise HTTPException(status_code=502, detail="Knots did not return a checksummed change descriptor.")
     change_address = rpc("deriveaddresses", [change_descriptor, [body.change_index, body.change_index]])[0]
-    address_info = rpc("getaddressinfo", [change_address], wallet=wallet_name)
-    if not address_info.get("ismine"):
+    if not rpc("getaddressinfo", [change_address], wallet=wallet_name).get("ismine"):
         raise HTTPException(status_code=409, detail="Knots does not recognize the next change address. Rescan the wallet first.")
-
-    amount = (Decimal(body.amount_sats) / Decimal(100_000_000)).quantize(Decimal("0.00000001"))
-    options = {
-        "add_inputs": len(selected) == 0,
-        "includeWatching": True,
-        "minconf": 1,
-        "lockUnspents": True,
-        "fee_rate": float(body.fee_rate_sat_vb),
-        "changeAddress": change_address,
-        "replaceable": True,
-    }
-    created = rpc("walletcreatefundedpsbt", [selected, {body.destination: float(amount)}, 0, options, True],
-                  timeout=120, wallet=wallet_name)
-    if not isinstance(created, dict) or not created.get("psbt"):
-        raise HTTPException(status_code=502, detail="Knots did not return a funded PSBT.")
+    amount_sats, fee_rate = int(body.amount_sats), body.fee_rate_sat_vb
+    rough_vsize = max(1, 10 + 68 * len(selected) + 62)
+    if body.fee_mode == "absolute":
+        fee_rate = Decimal(body.absolute_fee_sats) / Decimal(rough_vsize)
+    if body.amount_mode == "total":
+        estimated_fee = body.absolute_fee_sats if body.fee_mode == "absolute" else int(fee_rate * rough_vsize + Decimal("0.999999"))
+        amount_sats = int(body.total_spend_sats) - int(estimated_fee)
+        if amount_sats <= 0:
+            raise HTTPException(status_code=400, detail="The total spend must be greater than the estimated network fee.")
+    def fund(destination_sats: int, rate: Decimal, lock: bool):
+        amount_btc = (Decimal(destination_sats) / Decimal(100_000_000)).quantize(Decimal("0.00000001"))
+        options = {"add_inputs": len(selected) == 0, "includeWatching": True, "minconf": 1, "lockUnspents": lock,
+                   "fee_rate": float(rate), "changeAddress": change_address, "replaceable": True}
+        result = rpc("walletcreatefundedpsbt", [selected, {body.destination: float(amount_btc)}, 0, options, True],
+                     timeout=120, wallet=wallet_name)
+        if not isinstance(result, dict) or not result.get("psbt"):
+            raise HTTPException(status_code=502, detail="Knots did not return a funded PSBT.")
+        return result
+    # Keep the existing standard path unchanged. Only the new modes need fee refinement.
+    if body.fee_mode == "rate" and body.amount_mode == "recipient":
+        created = fund(amount_sats, fee_rate, True)
+    else:
+        for _ in range(4):
+            probe = fund(amount_sats, fee_rate, False)
+            analysis = rpc("analyzepsbt", [probe["psbt"]]) or {}
+            vsize = max(1, int(analysis.get("estimated_vsize") or rough_vsize))
+            actual_fee = int(Decimal(str(probe.get("fee", 0))) * Decimal(100_000_000) + Decimal("0.5"))
+            changed = False
+            if body.fee_mode == "absolute":
+                next_rate = Decimal(body.absolute_fee_sats) / Decimal(vsize)
+                if actual_fee != body.absolute_fee_sats and next_rate != fee_rate:
+                    fee_rate, changed = next_rate, True
+            if body.amount_mode == "total":
+                next_amount = int(body.total_spend_sats) - actual_fee
+                if next_amount <= 0:
+                    raise HTTPException(status_code=400, detail="The requested total spend is not enough to cover the fee.")
+                if next_amount != amount_sats:
+                    amount_sats, changed = next_amount, True
+            if not changed:
+                break
+        created = fund(amount_sats, fee_rate, True)
     processed = rpc("walletprocesspsbt", [created["psbt"], False, "ALL", True, False],
                     timeout=120, wallet=wallet_name)
     if not isinstance(processed, dict) or not processed.get("psbt"):
+        rpc("lockunspent", [True, selected], wallet=wallet_name)
         raise HTTPException(status_code=502, detail="Knots could not attach watch-only PSBT metadata.")
-    return {
-        "wallet_name": wallet_name,
-        "psbt": processed["psbt"],
-        "fee_sats": int((Decimal(str(created.get("fee", 0))) * Decimal(100_000_000)).to_integral_value()),
-        "changepos": int(created.get("changepos", -1)),
-        "change_address": change_address,
-        "change_index": body.change_index,
-        "input_count": len(selected) if selected else None,
-        "locked": True,
-    }
+    actual_fee = int(Decimal(str(created.get("fee", 0))) * Decimal(100_000_000) + Decimal("0.5"))
+    return {"wallet_name": wallet_name, "psbt": processed["psbt"], "fee_sats": actual_fee,
+            "fee_rate_sat_vb": str(fee_rate), "changepos": int(created.get("changepos", -1)),
+            "change_address": change_address, "change_index": body.change_index,
+            "input_count": len(selected), "locked": True, "recipient_amount_sats": amount_sats,
+            "total_spend_sats": amount_sats + actual_fee, "requested_absolute_fee_sats": body.absolute_fee_sats}
 
 
 @app.post("/knatum-api/node/finalize")
