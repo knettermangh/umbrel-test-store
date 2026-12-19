@@ -200,14 +200,13 @@ async function scanWallet(){
 async function createPsbt(){
  try{
   if(!scanData||!account)throw new Error('Scan a wallet first.');
-  const recipient=$('recipient').value.trim(),entered=satsFromXbt($('amount').value),feeMode=$('fee-mode').value,amountMode=$('amount-mode').value;
-  const feeInput=Number($('fee-rate').value),feeRate=feeMode==='rate'?feeInput:feeInput/250,absoluteFee=Math.round(feeInput);
-  if(!recipient||entered<=0||!Number.isFinite(feeInput)||feeInput<=0)throw new Error('Enter a valid recipient, amount and fee.');
-  if(feeMode==='rate'&&feeInput>1000000)throw new Error('Fee rate is too high.');
-  if(feeMode==='absolute'&&(!Number.isInteger(feeInput)||!Number.isSafeInteger(absoluteFee)||absoluteFee<1))throw new Error('Enter an absolute fee in whole satoshis.');
+  const recipient=$('recipient').value.trim(),entered=satsFromXbt($('amount').value),amountMode=$('amount-mode').value;
+  const feeRate=Number($('fee-rate').value);
+  if(!recipient||entered<=0||!Number.isFinite(feeRate)||feeRate<=0)throw new Error('Enter a valid recipient, amount and fee.');
+  if(feeRate>1000000)throw new Error('Fee rate is too high.');
   bitcoin.address.toOutputScript(recipient,network);
   const eligible=(scanData.utxos||[]).filter(u=>u.spendable&&u.safe&&u.confirmations>0&&u.mature);
-  const estimate=n=>feeMode==='absolute'?absoluteFee:Math.ceil(feeRate*(10+68*n+62));
+  const estimate=n=>Math.ceil(feeRate*(10+68*n+62));
   let amount=amountMode==='total'?entered-estimate(1):entered;
   if(amount<=0)throw new Error('The amount must be greater than the estimated fee.');
   let selected=[];
@@ -216,13 +215,13 @@ async function createPsbt(){
   if(selected.some(u=>!u.spendable||!u.safe||u.confirmations<=0||!u.mature))throw new Error('Selected UTXOs must be safe, spendable, confirmed and mature.');
   const changeIndex=Number(scanData.next_change_index||0);if(!Number.isInteger(changeIndex)||changeIndex<0||changeIndex>=5000)throw new Error('The next change address is outside the imported descriptor range.');
   $('create-psbt').disabled=true;$('unsigned-preview').textContent='Asking Knots to fund the selected inputs and calculate the final fee…';
-  const created=await postJson('/knatum-api/wallet/create-psbt',{account_xpub:$('xpub').value.trim(),fingerprint:scanData.fp,destination:recipient,amount_sats:amount,fee_rate_sat_vb:feeRate,fee_mode:feeMode,absolute_fee_sats:feeMode==='absolute'?absoluteFee:null,amount_mode:amountMode,total_spend_sats:amountMode==='total'?entered:null,change_index:changeIndex,selected_outpoints:selected.map(u=>({txid:u.txid,vout:u.vout}))});
+  const created=await postJson('/knatum-api/wallet/create-psbt',{account_xpub:$('xpub').value.trim(),fingerprint:scanData.fp,destination:recipient,amount_sats:amount,fee_rate_sat_vb:feeRate,amount_mode:amountMode,total_spend_sats:amountMode==='total'?entered:null,change_index:changeIndex,selected_outpoints:selected.map(u=>({txid:u.txid,vout:u.vout}))});
   const psbt=bitcoin.Psbt.fromBase64(created.psbt,{network});if(!psbt.data.inputs.length)throw new Error('Knots returned a PSBT without inputs.');
   let stripped=0,removed=0;
   for(let i=0;i<psbt.data.inputs.length;i++){const input=psbt.data.inputs[i];if(!input.witnessUtxo)throw new Error('Knots did not attach witness UTXO data to input '+i+'.');if(input.nonWitnessUtxo){const previous=bitcoin.Transaction.fromBuffer(input.nonWitnessUtxo),outpoint=psbt.txInputs[i],txid=Buffer.from(outpoint.hash).reverse().toString('hex');if(previous.getId()!==txid)throw new Error('Previous transaction TXID mismatch.');const output=previous.outs[outpoint.index];if(!output||output.value!==input.witnessUtxo.value||!output.script.equals(input.witnessUtxo.script))throw new Error('Previous transaction does not match witness UTXO data.');removed+=input.nonWitnessUtxo.length;delete input.nonWitnessUtxo;stripped++;}input.sighashType=0x21;const ds=(input.bip32Derivation||[]).filter(d=>d.masterFingerprint.equals(fingerprintBytes(scanData.fp)));if(ds.length!==1)throw new Error('Input '+i+' does not contain the expected fingerprint.');const d=ds[0],m=d.path.match(/^m\/84'\/0'\/0'\/(0|1)\/(\d+)$/);if(!m)throw new Error('Unexpected BIP84 derivation path.');const child=account.derive(Number(m[1])).derive(Number(m[2])),payment=bitcoin.payments.p2wpkh({pubkey:child.publicKey,network});if(!child.publicKey.equals(d.pubkey)||!payment.output.equals(input.witnessUtxo.script))throw new Error('Input does not match the imported account xpub.');}
   unsignedBinary=psbt.toBuffer();$('unsigned-psbt').value=psbt.toBase64();$('download-unsigned').disabled=false;$('show-unsigned-qr').disabled=false;
   const outputs=psbt.txOutputs.map((o,i)=>{let address='(non-standard script)';try{address=bitcoin.address.fromOutputScript(o.script,network);}catch{}return {index:i,address,value_sats:Number(o.value),value_xbt:xbtFromSats(Number(o.value)),change:i===created.changepos};});
-  const fee=Number(created.fee_sats||0);$('unsigned-preview').textContent=JSON.stringify({input_count:psbt.data.inputs.length,outputs,fee_sats:fee,fee_xbt:xbtFromSats(fee),fee_mode:feeMode,amount_mode:amountMode,total_wallet_spend_sats:amountMode==='total'?entered:null,auto_selected:$('selection-mode').value==='auto',selected_utxo_count:selected.length,selected_utxo_total_sats:selected.reduce((v,u)=>v+u.value,0),stripped_non_witness_utxo_count:stripped,removed_previous_transaction_bytes:removed,change_index:changeIndex,change_address:created.change_address,sighash:'Unified SIGHASH_ALL (0x21)',inputs:psbt.txInputs.map(i=>({txid:Buffer.from(i.hash).reverse().toString('hex'),vout:i.index}))},null,2);
+  const fee=Number(created.fee_sats||0);$('unsigned-preview').textContent=JSON.stringify({input_count:psbt.data.inputs.length,outputs,fee_sats:fee,fee_xbt:xbtFromSats(fee),fee_rate_sat_vb:feeRate,amount_mode:amountMode,total_wallet_spend_sats:amountMode==='total'?entered:null,auto_selected:$('selection-mode').value==='auto',selected_utxo_count:selected.length,selected_utxo_total_sats:selected.reduce((v,u)=>v+u.value,0),stripped_non_witness_utxo_count:stripped,removed_previous_transaction_bytes:removed,change_index:changeIndex,change_address:created.change_address,sighash:'Unified SIGHASH_ALL (0x21)',inputs:psbt.txInputs.map(i=>({txid:Buffer.from(i.hash).reverse().toString('hex'),vout:i.index}))},null,2);
   scanData.next_change_index=changeIndex+(created.changepos>=0?1:0);try{localStorage.setItem('knatum-change-'+created.wallet_name,String(scanData.next_change_index));}catch{}toast('Knots-funded unsigned PSBT created.');
  }catch(e){$('unsigned-preview').textContent='PSBT creation failed: '+e.message;toast(e.message);}
  finally{$('create-psbt').disabled=!(scanData?.utxos||[]).some(u=>u.spendable&&u.safe&&u.confirmations>0&&u.mature);}

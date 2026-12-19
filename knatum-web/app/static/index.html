@@ -79,8 +79,7 @@
           <label>Input selection<select id="selection-mode"><option value="manual">Manual selection</option><option value="auto">Automatic (oldest first)</option></select></label>
           <label>Amount mode<select id="amount-mode"><option value="recipient">Amount to recipient</option><option value="total">Total amount including fee</option></select></label>
           <label>Amount (XBT)<input id="amount" inputmode="decimal" placeholder="0.00100000"></label>
-          <label>Fee type<select id="fee-mode"><option value="rate">sats/vbyte</option><option value="absolute">Absolute fee (sats)</option></select></label>
-          <label id="fee-rate-label">Fee rate / absolute sats<input id="fee-rate" type="number" min="0.1" step="0.1" value="2"></label>
+          <label id="fee-rate-label">Fee rate (sat/vB)<input id="fee-rate" type="number" min="0.1" step="0.1" value="2"></label>
         </div>
         <div class="inline-actions"><button id="save-recipient" type="button" class="secondary">Save recipient</button></div>
         <button id="create-psbt" class="primary" disabled>Create unsigned PSBT</button>
