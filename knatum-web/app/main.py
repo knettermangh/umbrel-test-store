@@ -209,8 +209,6 @@ class WalletPsbtRequest(BaseModel):
     destination: str = Field(min_length=14, max_length=128)
     amount_sats: int = Field(gt=0, le=21_000_000 * 100_000_000)
     fee_rate_sat_vb: Decimal = Field(default=Decimal("2"), gt=Decimal("0"), le=Decimal("1000000"))
-    fee_mode: str = Field(default="rate", pattern=r"^(rate|absolute)$")
-    absolute_fee_sats: int | None = Field(default=None, ge=1, le=100_000_000)
     amount_mode: str = Field(default="recipient", pattern=r"^(recipient|total)$")
     total_spend_sats: int | None = Field(default=None, gt=0, le=21_000_000 * 100_000_000)
     change_index: int = Field(ge=0, lt=5000)
@@ -970,8 +968,6 @@ def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
     alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
     if not xpub.startswith("xpub") or len(xpub) != 111 or any(char not in alphabet for char in xpub):
         raise HTTPException(status_code=400, detail="A valid public mainnet account xpub is required.")
-    if body.fee_mode == "absolute" and body.absolute_fee_sats is None:
-        raise HTTPException(status_code=400, detail="An absolute fee in satoshis is required.")
     if body.amount_mode == "total" and body.total_spend_sats is None:
         raise HTTPException(status_code=400, detail="A total wallet spend amount is required.")
     fingerprint = body.fingerprint.lower()
@@ -996,71 +992,38 @@ def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
         raise HTTPException(status_code=409, detail="Knots does not recognize the next change address. Rescan the wallet first.")
     amount_sats, fee_rate = int(body.amount_sats), body.fee_rate_sat_vb
     rough_vsize = max(1, 10 + 68 * len(selected) + 62)
-    minimum_relay_rate = Decimal("1")
-    if body.fee_mode == "absolute":
-        # Knots enforces its minimum relay fee. Starting below that floor can
-        # produce an opaque "Invalid amount" RPC error when an absolute fee is
-        # spread over a large transaction. getnetworkinfo.relayfee is BTC/kvB;
-        # convert it to sat/vB before asking Knots to build the probe PSBT.
-        network_info = rpc("getnetworkinfo") or {}
-        relay_fee_btc_kvb = Decimal(str(network_info.get("relayfee") or "0.00001"))
-        minimum_relay_rate = max(Decimal("0.00000001"), relay_fee_btc_kvb * Decimal(100_000))
-        fee_rate = max(Decimal(body.absolute_fee_sats) / Decimal(rough_vsize), minimum_relay_rate)
     if body.amount_mode == "total":
-        estimated_fee = body.absolute_fee_sats if body.fee_mode == "absolute" else int(fee_rate * rough_vsize + Decimal("0.999999"))
-        amount_sats = int(body.total_spend_sats) - int(estimated_fee)
+        estimated_fee = int(fee_rate * rough_vsize + Decimal("0.999999"))
+        amount_sats = int(body.total_spend_sats) - estimated_fee
         if amount_sats <= 0:
             raise HTTPException(status_code=400, detail="The total spend must be greater than the estimated network fee.")
-    def fund(destination_sats: int, rate: Decimal, lock: bool):
+
+    def fund(destination_sats: int, lock: bool):
         amount_btc = (Decimal(destination_sats) / Decimal(100_000_000)).quantize(Decimal("0.00000001"))
         options = {"add_inputs": len(selected) == 0, "includeWatching": True, "minconf": 1, "lockUnspents": lock,
-                   "fee_rate": float(rate), "changeAddress": change_address, "replaceable": True}
+                   "fee_rate": float(fee_rate), "changeAddress": change_address, "replaceable": True}
         result = rpc("walletcreatefundedpsbt", [selected, {body.destination: float(amount_btc)}, 0, options, True],
                      timeout=120, wallet=wallet_name)
         if not isinstance(result, dict) or not result.get("psbt"):
             raise HTTPException(status_code=502, detail="Knots did not return a funded PSBT.")
         return result
-    # Keep the existing standard path unchanged. Only the new modes need fee refinement.
-    if body.fee_mode == "rate" and body.amount_mode == "recipient":
-        created = fund(amount_sats, fee_rate, True)
+
+    # Preserve the established sat/vB flow for recipient-amount sends. Total
+    # spend mode repeats funding only to account for Knots' actual calculated fee.
+    if body.amount_mode == "recipient":
+        created = fund(amount_sats, True)
     else:
-        absolute_fee_met = body.fee_mode != "absolute"
         for _ in range(4):
-            probe = fund(amount_sats, fee_rate, False)
-            analysis = rpc("analyzepsbt", [probe["psbt"]]) or {}
-            vsize = max(1, int(analysis.get("estimated_vsize") or rough_vsize))
+            probe = fund(amount_sats, False)
             actual_fee = int(Decimal(str(probe.get("fee", 0))) * Decimal(100_000_000) + Decimal("0.5"))
-            changed = False
-            if body.fee_mode == "absolute":
-                minimum_fee = int((minimum_relay_rate * Decimal(vsize)).to_integral_value(rounding="ROUND_CEILING"))
-                if int(body.absolute_fee_sats) < minimum_fee:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"The requested absolute fee ({body.absolute_fee_sats} sats) is below Knots' minimum relay fee ({minimum_fee} sats for this {vsize} vB transaction). Increase the fee or use sats/vB mode.",
-                    )
-                next_rate = Decimal(body.absolute_fee_sats) / Decimal(vsize)
-                absolute_fee_met = actual_fee == body.absolute_fee_sats
-                if not absolute_fee_met and next_rate != fee_rate:
-                    fee_rate, changed = next_rate, True
-            if body.amount_mode == "total":
-                next_amount = int(body.total_spend_sats) - actual_fee
-                if next_amount <= 0:
-                    raise HTTPException(status_code=400, detail="The requested total spend is not enough to cover the fee.")
-                if next_amount != amount_sats:
-                    amount_sats, changed = next_amount, True
-            if not changed:
-                if not absolute_fee_met:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="Knots could not construct a transaction with the exact requested absolute fee. Use sats/vB mode or choose a different absolute fee.",
-                    )
+            next_amount = int(body.total_spend_sats) - actual_fee
+            if next_amount <= 0:
+                raise HTTPException(status_code=400, detail="The requested total spend is not enough to cover the fee.")
+            if next_amount == amount_sats:
                 break
-        if not absolute_fee_met:
-            raise HTTPException(
-                status_code=400,
-                detail="The exact absolute fee did not converge after four Knots fee-estimation passes. Use sats/vB mode or choose a different absolute fee.",
-            )
-        created = fund(amount_sats, fee_rate, True)
+            amount_sats = next_amount
+        created = fund(amount_sats, True)
+
     processed = rpc("walletprocesspsbt", [created["psbt"], False, "ALL", True, False],
                     timeout=120, wallet=wallet_name)
     if not isinstance(processed, dict) or not processed.get("psbt"):
@@ -1071,7 +1034,7 @@ def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
             "fee_rate_sat_vb": str(fee_rate), "changepos": int(created.get("changepos", -1)),
             "change_address": change_address, "change_index": body.change_index,
             "input_count": len(selected), "locked": True, "recipient_amount_sats": amount_sats,
-            "total_spend_sats": amount_sats + actual_fee, "requested_absolute_fee_sats": body.absolute_fee_sats}
+            "total_spend_sats": amount_sats + actual_fee}
 
 
 @app.post("/knatum-api/node/finalize")
