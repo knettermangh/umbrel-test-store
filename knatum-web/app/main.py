@@ -1039,9 +1039,8 @@ def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
                         detail=f"The requested absolute fee ({body.absolute_fee_sats} sats) is below Knots' minimum relay fee ({minimum_fee} sats for this {vsize} vB transaction). Increase the fee or use sats/vB mode.",
                     )
                 next_rate = Decimal(body.absolute_fee_sats) / Decimal(vsize)
-                if actual_fee == body.absolute_fee_sats:
-                    absolute_fee_met = True
-                elif next_rate != fee_rate:
+                absolute_fee_met = actual_fee == body.absolute_fee_sats
+                if not absolute_fee_met and next_rate != fee_rate:
                     fee_rate, changed = next_rate, True
             if body.amount_mode == "total":
                 next_amount = int(body.total_spend_sats) - actual_fee
