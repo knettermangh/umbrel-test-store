@@ -66,7 +66,10 @@ export function setupWalletFeatures({bitcoin,bip32,network,toast,getUnsignedPsbt
  function renderGenerator(){if(!generatorWallet)return;$("gen-first-address").textContent=generatorWallet.first;$("gen-address-index").textContent=String(receiveIndex);$("gen-next-address").textContent=generatorAddress(receiveIndex);$("gen-xpub").textContent=generatorWallet.xpub;$("gen-fingerprint").textContent=generatorWallet.fingerprint;$("gen-results").classList.remove("hidden");}
  function deriveGenerator(){
   const phrase=$("gen-mnemonic").value.trim().toLowerCase().replace(/\s+/g," ");
-  if(!bip39.validateMnemonic(phrase,bip39.wordlists.english))throw new Error("Enter a valid 21-word BIP39 English recovery phrase.");
+  const wordCount=phrase?phrase.split(" ").length:0;
+  if(!bip39.validateMnemonic(phrase,bip39.wordlists.english))throw new Error("Enter a valid BIP39 English recovery phrase containing 12, 15, 18, 21 or 24 words, with a correct checksum.");
+  $("gen-word-count").value=String(wordCount);
+  updateGeneratorLengthLabel();
   const seed=bip39.mnemonicToSeedSync(phrase,$("gen-passphrase").value),root=bip32.fromSeed(seed,network),account=root.derivePath("m/84'/0'/0'");
   const first=bitcoin.payments.p2wpkh({pubkey:account.derive(0).derive(0).publicKey,network}).address;
   generatorWallet={xpub:account.neutered().toBase58(),fingerprint:Buffer.from(root.fingerprint).toString("hex"),first};receiveIndex=0;seed.fill(0);if(root.privateKey)root.privateKey.fill(0);if(account.privateKey)account.privateKey.fill(0);renderGenerator();
@@ -77,9 +80,16 @@ export function setupWalletFeatures({bitcoin,bip32,network,toast,getUnsignedPsbt
   try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(value);else{const t=document.createElement("textarea");t.value=value;document.body.appendChild(t);t.select();document.execCommand("copy");t.remove();}toast(label+" copied.");if(sensitive&&navigator.clipboard?.readText)setTimeout(async()=>{try{if(await navigator.clipboard.readText()===value)await navigator.clipboard.writeText("");}catch{}},60000);}
   catch(e){toast("Clipboard access failed: "+e.message);}
  }
+ function updateGeneratorLengthLabel(){
+  const count=Number($("gen-word-count").value);
+  $("generate-wallet").textContent="Generate "+count+"-word wallet";
+ }
  function setupGenerator(){
   const words=bip39.wordlists.english;
-  $("generate-wallet").addEventListener("click",()=>{try{const entropy=crypto.getRandomValues(new Uint8Array(28));const phrase=bip39.entropyToMnemonic(Buffer.from(entropy).toString("hex"),words);entropy.fill(0);$("gen-mnemonic").value=phrase;deriveGenerator();}catch(e){$("gen-status").textContent=e.message;}});
+  const entropyBytesByWordCount={12:16,15:20,18:24,21:28,24:32};
+  updateGeneratorLengthLabel();
+  $("gen-word-count").addEventListener("change",updateGeneratorLengthLabel);
+  $("generate-wallet").addEventListener("click",()=>{try{const byteLength=entropyBytesByWordCount[Number($("gen-word-count").value)];if(!byteLength)throw new Error("Choose a supported BIP39 word count.");const entropy=crypto.getRandomValues(new Uint8Array(byteLength));const phrase=bip39.entropyToMnemonic(Buffer.from(entropy).toString("hex"),words);entropy.fill(0);$("gen-mnemonic").value=phrase;deriveGenerator();}catch(e){$("gen-status").textContent=e.message;}});
   $("derive-wallet").addEventListener("click",()=>{try{deriveGenerator();}catch(e){$("gen-status").textContent=e.message;}});
   $("clear-generator").addEventListener("click",()=>{$("gen-mnemonic").value="";$("gen-passphrase").value="";generatorWallet=null;receiveIndex=0;$("gen-results").classList.add("hidden");$("gen-suggestions").innerHTML="";$("gen-status").textContent="Wallet data cleared from the page.";});
   $("gen-next-address-button").addEventListener("click",()=>{if(generatorWallet){receiveIndex++;renderGenerator();showStaticQr(generatorAddress(receiveIndex),"Receive address #"+receiveIndex).catch(e=>toast(e.message));}});
