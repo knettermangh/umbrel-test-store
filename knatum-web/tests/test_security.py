@@ -415,7 +415,14 @@ def test_wallet_generator_and_camera_qr_features_are_present():
     assert ":root{color-scheme:dark" in css
     assert "[object Object]" not in css
     assert 'alt="Knettermans Wallet Generator"' in html
-    assert "21-word BIP39" in html
+    assert 'id="gen-word-count"' in html
+    assert 'value="24" selected' in html
+    assert all(f'value="{words}"' in html for words in (12, 15, 18, 21, 24))
+    assert "24 words by default" in html
+    assert "12, 15, 18, 21 or 24-word BIP39" in html
+    assert "21-word BIP39" not in html
+    assert "new Uint8Array(byteLength)" in script
+    assert "entropyBytesByWordCount={12:16,15:20,18:24,21:28,24:32}" in script
     assert "air-gapped device" in html
     assert 'id="scan-signed-qr"' in html
     assert 'id="show-unsigned-qr"' in html
