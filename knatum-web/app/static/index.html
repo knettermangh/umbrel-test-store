@@ -27,15 +27,18 @@
     </section>
 
     <section id="wallet-generator" class="panel">
-      <div class="section-head"><img class="section-logo" src="/knatum-assets/logos/wallet-generator.webp" alt="Knettermans Wallet Generator"><p class="eyebrow">BIP39 · BIP84 · PUBLIC WALLET EXPORT</p><h2>Wallet Generator</h2><p>Generate a 21-word BIP39 recovery phrase and derive a native SegWit wallet. All derivation runs locally in this browser.</p></div>
+      <div class="section-head"><img class="section-logo" src="/knatum-assets/logos/wallet-generator.webp" alt="Knettermans Wallet Generator"><p class="eyebrow">BIP39 · BIP84 · PUBLIC WALLET EXPORT</p><h2>Wallet Generator</h2><p>Generate a BIP39 recovery phrase (24 words by default) and derive a native SegWit wallet. All derivation runs locally in this browser.</p></div>
       <article class="card" id="generator-card">
         <div class="generator-warning"><strong>Security warning — online wallet generation</strong><p>It is strongly advised to generate wallets offline on an air-gapped device. This page runs in an online browser and cannot provide the same protection. A compromised computer, browser, extension or website could expose your recovery phrase or passphrase. Use at your own risk. Never use a wallet generated here for meaningful funds unless you understand and accept this risk.</p></div>
-        <div class="inline-actions"><button id="generate-wallet" class="primary">Generate 21-word wallet</button><button id="derive-wallet" class="secondary">Validate / derive entered phrase</button></div>
-        <label>Recovery phrase (21 words)<textarea id="gen-mnemonic" rows="4" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Your 21-word BIP39 recovery phrase"></textarea></label>
+        <div class="form-grid">
+          <label for="gen-word-count">New recovery phrase length<select id="gen-word-count"><option value="12">12 words</option><option value="15">15 words</option><option value="18">18 words</option><option value="21">21 words</option><option value="24" selected>24 words (recommended)</option></select></label>
+        </div>
+        <div class="inline-actions"><button id="generate-wallet" class="primary">Generate 24-word wallet</button><button id="derive-wallet" class="secondary">Validate / derive entered phrase</button></div>
+        <label>Recovery phrase<textarea id="gen-mnemonic" rows="4" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Enter a 12, 15, 18, 21 or 24-word BIP39 recovery phrase"></textarea></label>
         <div id="gen-suggestions" class="suggestions" aria-label="BIP39 word suggestions"></div>
         <label>BIP39 passphrase (optional)<input id="gen-passphrase" type="password" autocomplete="new-password" placeholder="Leave blank if you do not use a passphrase"></label>
         <div class="inline-actions"><button id="gen-copy-phrase" class="secondary">Copy recovery phrase</button><button id="clear-generator" class="secondary">Clear sensitive data</button></div>
-        <p id="gen-status" class="muted" role="status">Generate a new wallet or enter an existing 21-word BIP39 phrase.</p>
+        <p id="gen-status" class="muted" role="status">Generate a new wallet or enter an existing valid BIP39 phrase (12, 15, 18, 21 or 24 words).</p>
         <div id="gen-results" class="generator-results hidden">
           <h3>Wallet details</h3>
           <p><small>First receiving address</small><br><code id="gen-first-address"></code></p>
