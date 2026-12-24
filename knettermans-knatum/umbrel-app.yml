@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.47"
+version: "0.1.48"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -59,6 +59,7 @@ gallery:
   - https://raw.githubusercontent.com/knettermangh/umbrel/main/Knots%20Pictogram%20.jpg
   - https://raw.githubusercontent.com/knettermangh/umbrel/main/Datum%20Pictogram.jpg
 releaseNotes: >-
+  Version 0.1.48 fixes native-SegWit watch-only xpub scanning by recovering and verifying UTXO descriptor paths and preventing invalid BIP32 child indexes.
   Version 0.1.47 removes absolute-fee mode; PSBT creation uses the established sat/vB fee-rate flow and retains automatic UTXO selection.
   Version 0.1.45 exposes the exact Knots JSON-RPC method and error when PSBT operations fail.
   Version 0.1.44 adds automatic oldest-first UTXO selection, fee and amount modes,
