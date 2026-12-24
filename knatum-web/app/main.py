@@ -893,7 +893,7 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
             output_desc = item.get("desc", "")
             descriptor_prefix = f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/"
             match = re.fullmatch(
-                re.escape(descriptor_prefix) + r"([01])/(\d+)\\)(?:#[A-Za-z0-9]{8})?",
+                re.escape(descriptor_prefix) + r"([01])/(\d+)\x29(?:#[A-Za-z0-9]{8})?",
                 output_desc,
             ) if isinstance(output_desc, str) else None
             if match:
