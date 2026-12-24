@@ -882,8 +882,43 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
 
     for item in unspents:
         item["value_sats"] = int(Decimal(str(item.get("amount", 0))) * Decimal(100_000_000))
-        item["branch"] = address_map.get(item.get("address"), {}).get("branch", -1)
-        item["index"] = address_map.get(item.get("address"), {}).get("index", -1)
+        address = item.get("address")
+        path = address_map.get(address)
+
+        # listunspent includes the exact descriptor for descriptor-wallet outputs.
+        # Use that authoritative derivation path when an output falls outside the
+        # sequential gap-limit discovery map, then verify it against Knots before
+        # trusting it. Never send a sentinel (-1) child index to browser BIP32.
+        if path is None:
+            output_desc = item.get("desc", "")
+            descriptor_prefix = f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/"
+            match = re.fullmatch(
+                re.escape(descriptor_prefix) + r"([01])/(\d+)\x29(?:#[A-Za-z0-9]{8})?",
+                output_desc,
+            ) if isinstance(output_desc, str) else None
+            if match:
+                branch, index = int(match.group(1)), int(match.group(2))
+                if 0 <= index < 5000:
+                    verified = rpc("deriveaddresses", [descriptors[branch], [index, index]])
+                    if isinstance(verified, list) and len(verified) == 1 and verified[0] == address:
+                        path = {"branch": branch, "index": index}
+                        address_map[address] = path
+                        if not any(row["address"] == address for row in used):
+                            used.append({"address": address, "branch": branch, "index": index})
+                        last[branch] = max(last[branch], index)
+
+        if path is None:
+            logger.error(
+                "Could not map watch-only UTXO to imported BIP84 account descriptor: "
+                "address=%s descriptor_present=%s",
+                address or "<missing>", bool(item.get("desc")),
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Knots returned a watch-only UTXO that could not be matched to the imported BIP84 account xpub. Refresh the wallet after checking that the imported xpub is the correct account xpub.",
+            )
+        item["branch"] = path["branch"]
+        item["index"] = path["index"]
         script_pub_key = item.get("scriptPubKey", "")
         # Bitcoin Core/Knots listunspent returns scriptPubKey as a hex string,
         # not the gettxout-style {"hex": ...} object.
@@ -894,6 +929,14 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
         item["coinbase"] = bool(item.get("generated", False))
         item["spendable"] = bool(item.get("spendable", False))
         item["safe"] = bool(item.get("safe", False))
+
+    # A descriptor path recovered from an unspent output can extend beyond
+    # the sequential 75-address gap scan. Keep the next indexes beyond every
+    # verified used output so the next receive/change address is never reused.
+    next_receive = max(next_receive, last[0] + 1)
+    next_change = max(next_change, last[1] + 1)
+    if next_receive >= 5000 or next_change >= 5000:
+        raise HTTPException(status_code=400, detail="A verified used address reached the imported 5000-address descriptor range.")
 
     # listtransactions already contains time, blocktime and confirmations.
     # Do not issue one sequential gettransaction RPC for every history row: on
