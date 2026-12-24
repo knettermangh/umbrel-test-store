@@ -930,6 +930,14 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
         item["spendable"] = bool(item.get("spendable", False))
         item["safe"] = bool(item.get("safe", False))
 
+    # A descriptor path recovered from an unspent output can extend beyond
+    # the sequential 75-address gap scan. Keep the next indexes beyond every
+    # verified used output so the next receive/change address is never reused.
+    next_receive = max(next_receive, last[0] + 1)
+    next_change = max(next_change, last[1] + 1)
+    if next_receive >= 5000 or next_change >= 5000:
+        raise HTTPException(status_code=400, detail="A verified used address reached the imported 5000-address descriptor range.")
+
     # listtransactions already contains time, blocktime and confirmations.
     # Do not issue one sequential gettransaction RPC for every history row: on
     # a wallet with hundreds/thousands of transactions that creates a long
