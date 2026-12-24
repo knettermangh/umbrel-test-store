@@ -35,7 +35,7 @@ function setStatus(message){$("app-status").textContent=message;}
 function satsFromXbt(value){const s=String(value).trim();if(!/^\d+(\.\d{1,8})?$/.test(s))throw new Error("Enter an XBT amount with up to 8 decimals.");const parts=s.split(".");return Number(parts[0])*100000000+Number((parts[1]||"").padEnd(8,"0"));}
 function xbtFromSats(value){return (Number(value)/100000000).toFixed(8);}
 function fingerprintBytes(value){if(!/^[0-9a-fA-F]{8}$/.test(value))throw new Error("Fingerprint must be 8 hexadecimal characters.");return Buffer.from(value,"hex");}
-function derive(branch,index){const child=account.derive(branch).derive(index);const payment=bitcoin.payments.p2wpkh({pubkey:child.publicKey,network});return {branch,index,address:payment.address,script:payment.output,pubkey:child.publicKey,path:"m/84'/0'/0'/"+branch+"/"+index};}
+function derive(branch,index){if(!Number.isInteger(branch)||![0,1].includes(branch)||!Number.isInteger(index)||index<0||index>=5000)throw new Error("Knots returned an invalid BIP84 derivation path (branch/index). The wallet scan was stopped to avoid deriving an invalid child key.");const child=account.derive(branch).derive(index);const payment=bitcoin.payments.p2wpkh({pubkey:child.publicKey,network});return {branch,index,address:payment.address,script:payment.output,pubkey:child.publicKey,path:"m/84'/0'/0'/"+branch+"/"+index};}
 async function postJson(url,body){const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Request failed");return data;}
 async function getNodeStatus(){
  try{
