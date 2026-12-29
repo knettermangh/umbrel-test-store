@@ -31,7 +31,7 @@ def pool_config_page():
 def test_pool_profiles_are_inserted_before_native_pool_fields():
     result = rewrite_datum_pool_profiles(pool_config_page())
     assert result.count('id="knatum-datum-pool-profiles"') == 1
-    assert result.index('id="knatum-datum-pool-profiles"') < result.index('id="datum_pool_host"')
+    assert result.index('id="knatum-datum-pool-profiles"') < result.index("name='datum_pool_host'")
     assert 'id="knatum-pool-profile-select"' in result
     assert 'id="knatum-pool-profile-name"' in result
     assert 'id="knatum-save-pool-profile"' in result
@@ -91,6 +91,6 @@ def test_fastapi_config_route_returns_injected_realistic_datum_page(monkeypatch)
     assert response.headers["content-type"].startswith("text/html")
     assert response.text.count('id="knatum-datum-pool-profiles"') == 1
     assert response.text.index('id="knatum-datum-pool-profiles"') < response.text.index(
-        'id="datum_pool_host"'
+        "name='datum_pool_host'"
     )
     assert "DOMContentLoaded" in response.text
