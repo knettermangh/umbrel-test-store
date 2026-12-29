@@ -354,6 +354,7 @@ def rewrite_datum_pool_profiles(content: str) -> str:
 <script id="knatum-datum-pool-profile-script">
 (function () {
   "use strict";
+  function initializePoolProfiles() {
   var root = document.getElementById("knatum-datum-pool-profiles");
   if (!root || root.dataset.initialized === "true") return;
   root.dataset.initialized = "true";
@@ -443,6 +444,12 @@ def rewrite_datum_pool_profiles(content: str) -> str:
     show("Saved pool profile deleted. The active DATUM configuration was not changed.");
   });
   refresh("");
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initializePoolProfiles, { once: true });
+  } else {
+    initializePoolProfiles();
+  }
 }());
 </script>
 '''
