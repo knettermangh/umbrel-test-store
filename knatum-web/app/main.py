@@ -312,6 +312,143 @@ def rewrite_datum_config_label(content: str) -> str:
     return content.replace(original, replacement)
 
 
+
+def rewrite_datum_pool_profiles(content: str) -> str:
+    """Add browser-local pool profile controls only to DATUM's native config page."""
+    if 'id="knatum-datum-pool-profiles"' in content:
+        return content
+
+    required_fields = ("datum_pool_host", "datum_pool_port", "datum_pool_pubkey")
+    if not all(re.search(r'\bname\s*=\s*["\']' + re.escape(field) + r'["\']', content, re.IGNORECASE)
+               or re.search(r'\bid\s*=\s*["\']' + re.escape(field) + r'["\']', content, re.IGNORECASE)
+               for field in required_fields):
+        return content
+
+    host_match = re.search(
+        r'<input\b(?=[^>]*\b(?:name|id)\s*=\s*["\']datum_pool_host["\'])[^>]*>',
+        content,
+        re.IGNORECASE,
+    )
+    if not host_match:
+        return content
+    row_start = content.rfind("<div", 0, host_match.start())
+    if row_start < 0:
+        return content
+
+    controls = r'''
+<div id="knatum-datum-pool-profiles" class="knatum-pool-profiles" style="border:1px solid #444;border-radius:8px;padding:14px;margin:12px 0 18px">
+  <div class="flex-row" style="align-items:center;gap:12px;flex-wrap:wrap">
+    <label for="knatum-pool-profile-select" class="label" style="flex:1;min-width:180px">Saved Pool Profiles</label>
+    <select id="knatum-pool-profile-select" style="flex:2;min-width:220px"><option value="">Select a saved pool…</option></select>
+  </div>
+  <div class="flex-row" style="align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px">
+    <label for="knatum-pool-profile-name" class="label" style="flex:1;min-width:180px">Profile Name</label>
+    <input id="knatum-pool-profile-name" type="text" maxlength="80" placeholder="e.g. My pool" style="flex:2;min-width:220px">
+  </div>
+  <div class="flex-row" style="gap:10px;flex-wrap:wrap;margin-top:12px">
+    <button type="button" id="knatum-save-pool-profile">Save Pool Profile</button>
+    <button type="button" id="knatum-delete-pool-profile">Delete Pool Profile</button>
+    <span id="knatum-pool-profile-status" role="status" aria-live="polite" style="align-self:center"></span>
+  </div>
+</div>
+<script id="knatum-datum-pool-profile-script">
+(function () {
+  "use strict";
+  var root = document.getElementById("knatum-datum-pool-profiles");
+  if (!root || root.dataset.initialized === "true") return;
+  root.dataset.initialized = "true";
+  var fields = {
+    host: document.querySelector('input[name="datum_pool_host"], #datum_pool_host'),
+    port: document.querySelector('input[name="datum_pool_port"], #datum_pool_port'),
+    pubkey: document.querySelector('input[name="datum_pool_pubkey"], #datum_pool_pubkey')
+  };
+  if (!fields.host || !fields.port || !fields.pubkey) {
+    root.hidden = true;
+    return;
+  }
+  var select = document.getElementById("knatum-pool-profile-select");
+  var nameInput = document.getElementById("knatum-pool-profile-name");
+  var status = document.getElementById("knatum-pool-profile-status");
+  var storageKey = "knatum-datum-pool-profiles";
+  var profiles = [];
+  try {
+    var saved = JSON.parse(window.localStorage.getItem(storageKey) || "[]");
+    if (Array.isArray(saved)) profiles = saved.filter(function (item) {
+      return item && typeof item.name === "string" &&
+        typeof item.host === "string" && typeof item.port === "string" &&
+        typeof item.pubkey === "string";
+    });
+  } catch (error) {
+    status.textContent = "Browser storage is unavailable.";
+  }
+  function show(message) { status.textContent = message; }
+  function refresh(selectedName) {
+    select.innerHTML = '<option value="">Select a saved pool…</option>';
+    profiles.forEach(function (profile) {
+      var option = document.createElement("option");
+      option.value = profile.name;
+      option.textContent = profile.name;
+      select.appendChild(option);
+    });
+    if (selectedName && profiles.some(function (item) { return item.name === selectedName; })) {
+      select.value = selectedName;
+    }
+  }
+  function persist() {
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(profiles));
+      return true;
+    } catch (error) {
+      show("Could not save profiles in browser storage.");
+      return false;
+    }
+  }
+  select.addEventListener("change", function () {
+    var profile = profiles.find(function (item) { return item.name === select.value; });
+    if (!profile) return;
+    fields.host.value = profile.host;
+    fields.port.value = profile.port;
+    fields.pubkey.value = profile.pubkey;
+    [fields.host, fields.port, fields.pubkey].forEach(function (field) {
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    nameInput.value = profile.name;
+    show("Loaded profile. Save the DATUM configuration below to apply it.");
+  });
+  document.getElementById("knatum-save-pool-profile").addEventListener("click", function () {
+    var name = nameInput.value.trim();
+    var host = fields.host.value.trim();
+    var port = fields.port.value.trim();
+    var pubkey = fields.pubkey.value.trim();
+    if (!name) { show("Enter a name for this pool profile."); nameInput.focus(); return; }
+    if (!host || !port || !pubkey) { show("Enter the Pool Host, Port and Pubkey before saving."); return; }
+    var existing = profiles.findIndex(function (item) { return item.name.toLowerCase() === name.toLowerCase(); });
+    var profile = { name: name, host: host, port: port, pubkey: pubkey };
+    if (existing >= 0) profiles[existing] = profile;
+    else profiles.push(profile);
+    if (!persist()) return;
+    refresh(name);
+    nameInput.value = name;
+    show(existing >= 0 ? "Pool profile updated in this browser." : "Pool profile saved in this browser.");
+  });
+  document.getElementById("knatum-delete-pool-profile").addEventListener("click", function () {
+    var name = select.value;
+    if (!name) { show("Select a saved pool profile first."); return; }
+    if (!window.confirm('Delete the saved pool profile "' + name + '"?')) return;
+    profiles = profiles.filter(function (item) { return item.name !== name; });
+    if (!persist()) return;
+    refresh("");
+    nameInput.value = "";
+    show("Saved pool profile deleted. The active DATUM configuration was not changed.");
+  });
+  refresh("");
+}());
+</script>
+'''
+    content = content[:row_start] + controls + content[row_start:]
+    return content
+
 def rewrite_datum_config_style(content: str) -> str:
     """Keep editable DATUM fields dark, including focused and browser-autofilled inputs."""
     style = (
@@ -421,6 +558,7 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
                 decoded = rewrite_datum_restart_continue_target(decoded)
             if request.url.path == "/config" and "text/html" in content_type:
                 decoded = rewrite_datum_config_label(decoded)
+                decoded = rewrite_datum_pool_profiles(decoded)
                 decoded = rewrite_datum_config_style(decoded)
         if decoded and (should_rewrite_text or is_html):
             content = decoded.encode("utf-8")

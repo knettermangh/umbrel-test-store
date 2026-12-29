@@ -85,6 +85,8 @@ class Handler(BaseHTTPRequestHandler):
 <input maxlength='1023' name='datum_pool_host' id='datum_pool_host' value='{SAVED_POOL_HOST}'></div>
 <div class='flex-row'><label for='datum_pool_port' class='label'>Pool Port:</label>
 <input maxlength='5' name='datum_pool_port' id='datum_pool_port' value='{SAVED_POOL_PORT}'></div>
+<div class='flex-row'><label for='datum_pool_pubkey' class='label'>Pool Public Key:</label>
+<input maxlength='128' name='datum_pool_pubkey' id='datum_pool_pubkey' value=''></div>
 <div class='flex-row'><input type='checkbox' id='stratum_vardiff_below_pool_min'>
 <label for='stratum_vardiff_below_pool_min' class='label' style='flex:1'>Serve miners below the pool's minimum difficulty (work stays committed at the minimum; recommended for rented rigs)</label></div>
 <button>Save</button></div></div></div></form></body></html>""".encode()
