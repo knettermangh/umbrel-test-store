@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Validate the Knettermans Umbrel store layout and release image references."""
+# Keep this validator aligned with the current Knatum test-store release.
 from pathlib import Path
 import json
 import os
